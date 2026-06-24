@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Peachrisk</title>
+
+<style>
+:root{
+  --bg:#FFFDFD;
+  --card:#ffffff;
+  --border:#F3E6EA;
+  --accent:#E8A6B8;
+  --accent2:#F3C6D2;
+  --text:#2B2B2B;
+  --muted:#6E6A6C;
+
+  --low:#4CAF7A;
+  --mid:#D9A441;
+  --high:#C85A6C;
+}
+
+body{
+  margin:0;
+  font-family: Arial, sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  display:flex;
+  height:100vh;
+}
+
+/* SIDEBAR */
+#sidebar{
+  width:260px;
+  border-right:1px solid var(--border);
+  padding:12px;
+  overflow-y:auto;
+}
+
+.client{
+  padding:8px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  margin-bottom:6px;
+  cursor:pointer;
+}
+
+.client.active{
+  background:var(--accent2);
+}
+
+input, textarea{
+  width:100%;
+  padding:8px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  margin-bottom:8px;
+}
+
+/* MAIN */
+#main{
+  flex:1;
+  padding:16px;
+  overflow-y:auto;
+}
+
+#layout{
+  display:flex;
+  height:100%;
+}
+
+.check{
+  border:1px solid var(--border);
+  padding:10px;
+  border-radius:12px;
+  margin-bottom:10px;
+}
+
+button{
+  padding:6px 10px;
+  border:none;
+  border-radius:8px;
+  margin-right:5px;
+  cursor:pointer;
+  background:var(--accent);
+  color:white;
+}
+
+button.secondary{
+  background:white;
+  border:1px solid var(--border);
+  color:var(--text);
+}
+
+/* RIGHT PANEL */
+#right{
+  width:320px;
+  border-left:1px solid var(--border);
+  padding:12px;
+  overflow-y:auto;
+}
+
+.small{
+  font-size:12px;
+  color:var(--muted);
+}
+
+.narrative{
+  font-size:13px;
+  white-space:pre-wrap;
+  background:#FAF7F8;
+  padding:10px;
+  border-radius:10px;
+  border:1px solid var(--border);
+}
+
+.ledger{
+  font-size:12px;
+  max-height:200px;
+  overflow-y:auto;
+}
+</style>
+</head>
+
+<body>
+
+<div id="layout">
+
+<!-- SIDEBAR -->
+<div id="sidebar">
+  <h3>🍑 Peachrisk</h3>
+
+  <input id="clientName" placeholder="New client name"/>
+  <button onclick="addClient()">Add Client</button>
+
+  <h4>Clients</h4>
+  <div id="clientList"></div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+  <h2 id="activeName">No client selected</h2>
+  <div id="risk"></div>
+
+  <h3>KYC Checks</h3>
+  <div id="checks"></div>
+</div>
+
+<!-- RIGHT -->
+<div id="right">
+
+  <h3>Notes</h3>
+  <textarea id="notes" oninput="updateNotes()"></textarea>
+
+  <h3>Action Ledger</h3>
+  <div class="ledger" id="ledger"></div>
+
+  <h3>Case Narrative</h3>
+  <button onclick="generateNarrative()">Generate</button>
+  <div class="narrative" id="narrative"></div>
+
+  <h3>Email</h3>
+  <button onclick="generateEmail()">Generate</button>
+  <pre id="email"></pre>
+
+</div>
+
+</div>
+
+<script>
+
+let state = {
+  clients: {},
+  active: null
+};
+
+function save(){
+  localStorage.setItem("peachrisk", JSON.stringify(state));
+}
+
+function load(){
+  let data = localStorage.getItem("peachrisk");
+  if(data) state = JSON.parse(data);
+}
+load();
+
+function addLog(msg){
+  let c = state.clients[state.active];
+  if(!c.actionLog) c.actionLog = [];
+  c.actionLog.unshift({
+    timestamp: new Date().toLocaleString(),
+    action: msg
+  });
+}
+
+function addClient(){
+  let name = document.getElementById("clientName").value;
+  if(!name) return;
+
+  state.clients[name] = {
+    name,
+    checks:{
+      id:{requested:false,rejected:false,verified:false,type:"Passport"},
+      poa:{requested:false,rejected:false,verified:false,type:"Utility"},
+      pep:{requested:false,rejected:false,verified:false,type:"Clear"},
+      sof:{requested:false,rejected:false,verified:false,type:"Salary"},
+      occupation:{requested:false,rejected:false,verified:false,type:"Low"}
+    },
+    notes:"",
+    actionLog:[]
+  };
+
+  state.active = name;
+  save();
+  render();
+}
+
+function setActive(name){
+  state.active = name;
+  render();
+}
+
+function toggle(client, check, type){
+  let c = state.clients[client].checks[check];
+
+  if(type === "requested"){
+    c.requested = !c.requested;
+    addLog(`${check.toUpperCase()} marked Requested`);
+  }
+
+  if(type === "rejected"){
+    c.rejected = !c.rejected;
+    addLog(`${check.toUpperCase()} marked Rejected`);
+  }
+
+  if(type === "verified"){
+    c.verified = true;
+    c.requested = false;
+    c.rejected = false;
+    addLog(`${check.toUpperCase()} Verified`);
+  }
+
+  save();
+  render();
+}
+
+function risk(c){
+  let score = 20;
+  for(let k in c.checks){
+    let x = c.checks[k];
+    if(x.requested) score += 6;
+    if(x.rejected) score += 12;
+  }
+  return Math.min(100, score);
+}
+
+function updateNotes(){
+  let c = state.clients[state.active];
+  c.notes = document.getElementById("notes").value;
+  save();
+}
+
+function generateNarrative(){
+  let c = state.clients[state.active];
+  let r = risk(c);
+
+  let text = `
+CASE OVERVIEW
+Client: ${c.name}
+Risk: ${r}
+
+KEY DEVELOPMENTS
+Requested items active across checks.
+Rejected signals present where documentation insufficient.
+
+INVESTIGATION SUMMARY
+Action log shows iterative verification process.
+
+RISK INTERPRETATION
+Risk currently ${r > 70 ? "HIGH" : r > 30 ? "MEDIUM" : "LOW"} due to compliance signals.
+
+CURRENT STATUS
+Case under review.
+`;
+
+  document.getElementById("narrative").innerText = text;
+}
+
+function generateEmail(){
+  let c = state.clients[state.active];
+  let missing = [];
+
+  for(let k in c.checks){
+    if(c.checks[k].requested) missing.push(k.toUpperCase());
+  }
+
+  document.getElementById("email").innerText =
+`Subject: Additional Information Required (${missing.length})
+
+Please provide:
+${missing.join("\n")}`;
+}
+
+function render(){
+  let list = document.getElementById("clientList");
+  list.innerHTML = "";
+
+  for(let k in state.clients){
+    let div = document.createElement("div");
+    div.className = "client" + (state.active===k?" active":"");
+    div.innerText = k;
+    div.onclick = ()=>setActive(k);
+    list.appendChild(div);
+  }
+
+  if(!state.active) return;
+
+  let c = state.clients[state.active];
+
+  document.getElementById("activeName").innerText = c.name;
+
+  document.getElementById("notes").value = c.notes;
+
+  let checks = document.getElementById("checks");
+  checks.innerHTML = "";
+
+  for(let k in c.checks){
+    let x = c.checks[k];
+
+    let div = document.createElement("div");
+    div.className = "check";
+
+    div.innerHTML = `
+<b>${k.toUpperCase()}</b><br/>
+<button onclick="toggle('${c.name}','${k}','requested')">Requested</button>
+<button onclick="toggle('${c.name}','${k}','rejected')">Rejected</button>
+<button onclick="toggle('${c.name}','${k}','verified')">Verified</button>
+`;
+
+    checks.appendChild(div);
+  }
+
+  let l = document.getElementById("ledger");
+  l.innerHTML = (c.actionLog||[]).map(x=>
+    `<div>${x.timestamp} — ${x.action}</div>`
+  ).join("");
+
+  document.getElementById("risk").innerText =
+    "Risk Score: " + risk(c);
+}
+
+render();
+
+</script>
+
+</body>
+</html>
